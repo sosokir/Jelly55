@@ -1,35 +1,47 @@
 name: Build APK
+
 on:
   push:
   workflow_dispatch:
-permissions:
-  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: unzip -o ./*.zip
+
+      # Если в репозитории лежит zip с проектом - распаковываем его
+      - name: Unzip project (if zip present)
+        run: |
+          if [ -f jelly_photo_android.zip ]; then unzip -o jelly_photo_android.zip; fi
+
+      # Ищем папку, где лежит build.gradle.kts (работает и с zip, и с обычными файлами)
+      - name: Find project dir
+        id: proj
+        run: |
+          f=$(find . -name build.gradle.kts -not -path "./.git/*" | head -1)
+          echo "dir=$(dirname "$f")" >> "$GITHUB_OUTPUT"
+          echo "Project dir: $(dirname "$f")"
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
+
       - run: sudo chmod -R a+rwX $ANDROID_HOME
       - run: yes | $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager --licenses || true
+
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: 8.7
-      - run: gradle assembleDebug --no-daemon
-        working-directory: jelly_photo_android
-      - run: find jelly_photo_android -name "*.apk"
-      - uses: actions/upload-artifact@v4
+
+      - name: Build debug APK
+        run: gradle assembleDebug --no-daemon
+        working-directory: ${{ steps.proj.outputs.dir }}
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
         with:
           name: jelly-photo-apk
-          path: jelly_photo_android/**/build/outputs/apk/**/*.apk
+          path: ${{ steps.proj.outputs.dir }}/build/outputs/apk/debug/*.apk
           if-no-files-found: error
-      - name: Publish release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: build-${{ github.run_number }}
-          name: Jelly Photo build ${{ github.run_number }}
-          files: jelly_photo_android/**/build/outputs/apk/**/*.apk
